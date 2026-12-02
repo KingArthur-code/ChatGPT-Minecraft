@@ -1,0 +1,919 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blockcraft Survival Multiplayer</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-family:Arial,sans-serif}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;cursor:crosshair}
+#ui{font-family:monospace;font-weight:700}
+#tip{font-family:monospace}
+.slot{box-sizing:border-box;border:3px solid #555;background:#222;image-rendering:pixelated}
+.slot.sel{border-color:#fff;box-shadow:0 0 0 2px #111,0 0 0 4px #aaa}
+#menu,#craft,#chest,#dead{position:fixed;z-index:20;color:#fff;background:rgba(0,0,0,.88);border:2px solid #fff;text-align:center}
+#menu{left:50%;top:50%;transform:translate(-50%,-50%);padding:25px 35px;min-width:330px}
+#menu h1{margin:0 0 8px;font-size:30px}
+#roomControls input{width:90px;font-size:20px;padding:8px;text-align:center}
+#netStatus{min-height:18px;color:#ffd86b}
+button{font-size:16px;padding:9px 14px;margin:4px;cursor:pointer}
+.modeBtn{background:#333;color:#fff;border:2px solid #888}.modeBtn.selected{background:#397bd6;border-color:#fff;box-shadow:0 0 0 2px #1b3559}
+#playerName{font-size:17px;padding:7px;width:180px;text-align:center}
+#ui{position:fixed;left:12px;top:10px;color:#fff;text-shadow:2px 2px #000;z-index:5;pointer-events:none;line-height:1.4}
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);pointer-events:none;z-index:5}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross:before{width:18px;height:2px;top:8px}#cross:after{height:18px;width:2px;left:8px}
+#bar{display:flex;gap:4px;flex-wrap:nowrap;justify-content:center;max-width:96vw;margin:0 auto;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:10;pointer-events:auto}
+.slot{width:clamp(34px,5.2vw,55px);height:clamp(38px,5.8vw,55px);border:2px solid #666;background:rgba(20,20,20,.9);position:relative;display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;flex:0 1 55px;min-width:0}
+.slot.sel{border-color:#fff;box-shadow:0 0 0 2px #333}
+.icon{width:clamp(18px,3vw,31px);height:clamp(18px,3vw,31px);border:2px solid #222}
+.count{position:absolute;right:3px;bottom:1px;text-shadow:2px 2px #000;font-size:14px}
+#craft,#chest,#enchant{display:none;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px;min-width:350px;max-width:90vw;max-height:82vh;overflow:auto}
+#craft h2,#chest h2{margin:0 0 8px}
+#craft p,#chest p{text-align:left}
+#dead{display:none;inset:0;align-items:center;justify-content:center}
+#dead h1{font-size:55px;color:#c22;margin:0}
+#tip{position:fixed;right:12px;top:10px;color:#fff;text-shadow:2px 2px #000;z-index:5;text-align:right}
+.small{font-size:12px;color:#ddd}
+.portal{font-weight:bold;color:#f4b84a}
+#saveControls{position:fixed;right:12px;bottom:82px;z-index:15;display:none}#saveStatus{color:#fff;text-shadow:2px 2px #000;font:12px monospace;text-align:right;margin-top:3px}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas><div id="cross"></div>
+<div id="ui"></div><div id="saveControls"><button id="saveWorldBtn" type="button">SAVE WORLD</button><button id="loadWorldBtn" type="button">LOAD WORLD</button><div id="saveStatus"></div></div><div id="bar" aria-label="Inventory hotbar"></div><div id="tip">WASD move · Space jump · Shift sprint<br>Mouse look · Left click mine/attack · Right click place/open<br>E inventory · ←/→ switch hotbar · Q empty hand</div>
+
+<div id="menu">
+<h1>BLOCKCRAFT</h1>
+<p>Mine. Craft. Explore. Survive together.</p>
+<p class="small">Minecraft-style voxel update: Nether fortresses, bastions, the End dimension, floating islands and the Ender Dragon.</p>
+<p class="small">You start with a Wood Pickaxe. Look around by moving the mouse after clicking the game.</p>
+<p><label for="playerName">Player name</label><br><input id="playerName" maxlength="16" value="Player" placeholder="Your name"></p>
+<p><b>Choose Game Mode</b><br><button class="modeBtn selected" id="survivalMode" type="button">SURVIVAL</button><button class="modeBtn" id="hardcoreMode" type="button">HARDCORE</button></p>
+<p class="small" id="modeDescription">Survival: you can respawn when you are defeated.</p>
+<div id="roomControls">
+ <p><b>Create Room</b></p><input id="createCode" type="number" min="1" max="50" placeholder="1–50"><button id="createRoom">CREATE ROOM</button>
+ <p><b>Join Room</b></p><input id="joinCode" type="number" min="1" max="50" placeholder="1–50"><button id="joinRoom">JOIN ROOM</button>
+ <p class="small">Both players enter the same number. The creator must be in the room first.</p>
+ <button id="soloStart">PLAY SOLO</button><button id="loadSavedWorldBtn" type="button">LOAD SAVED WORLD</button><p class="small">World saves stay in this browser on this computer.</p><p id="netStatus" class="small">Multiplayer uses an internet connection.</p>
+</div>
+</div>
+
+<div id="craft">
+<h2>Inventory & Crafting</h2>
+<p class="small">Only items you own and your equipped weapons appear in the hotbar at the bottom. Click a slot or press its number key (1–9) to select it.</p>
+<section id="armorInventory" style="border:2px solid #aaa;padding:10px;margin:10px 0;text-align:left">
+<h3 style="margin:0 0 8px">Armor Equipment</h3>
+<div id="equippedArmor" style="padding:10px;background:#333;border:2px solid #ddd;margin-bottom:8px">Armor slot: None</div>
+<div id="ownedArmor">No extra armor</div>
+<p class="small">Craft armor, then click it here to equip it.</p>
+</section>
+<section id="gearInventory" style="border:2px solid #aaa;padding:10px;margin:10px 0;text-align:left">
+<h3 style="margin:0 0 8px">Tools & Swords</h3>
+<div id="ownedGear">Loading gear...</div>
+<p class="small">Each pickaxe and each sword type has its own inventory entry. Equipping one does not replace or delete another.</p>
+</section>
+<p id="recipes">Full armor sets cost 24 of their material.</p>
+<button onclick="craft('woodPick')">Wood Pickaxe — 3 wood</button><br>
+<button onclick="craft('stonePick')">Stone Pickaxe — 3 cobblestone + 2 wood</button><br>
+<button onclick="craft('ironPick')">Iron Pickaxe — 3 iron + 2 wood</button><br>
+<button onclick="craft('diamondPick')">Diamond Pickaxe — 3 diamond + 2 wood</button><br>
+<button onclick="craft('netheritePick')">Netherite Pickaxe — 3 netherite + 2 diamond</button><br>
+<button onclick="craft('stoneSword')">Stone Sword — 2 stone + 1 wood</button><br>
+<button onclick="craft('ironSword')">Iron Sword — 2 iron + 1 wood</button><br>
+<button onclick="craft('diamondSword')">Diamond Sword — 2 diamond + 1 wood</button><br>
+<button onclick="craft('netheriteSword')">Netherite Sword — 2 netherite + 1 diamond</button><br>
+<button onclick="craft('planks')">4 Planks — 1 wood</button><br>
+<button onclick="craft('craftingTable')">Crafting Table — 4 planks</button><br>
+<button onclick="craft('stoneArmor')">Full Stone Armor — 24 stone (+5 hearts)</button><br>
+<button onclick="craft('ironArmor')">Full Iron Armor — 24 iron (+10 hearts)</button><br>
+<button onclick="craft('diamondArmor')">Full Diamond Armor — 24 diamond (+50 hearts)</button><br>
+<button onclick="craft('netheriteArmor')">Full Netherite Armor — 24 netherite (+100 hearts)</button><br>
+<button onclick="craft('obsidian')">Obsidian — 4 lava + 4 water</button><br>
+<button onclick="craft('enchantmentTable')">Enchantment Table — 4 obsidian + 2 diamond</button><br>
+<button onclick="craft('eye')">Eye of Ender — 1 Blaze Rod + 1 Slimeball</button><br>
+<button onclick="toggleCraft()">Close (E)</button>
+</div>
+
+<div id="enchant">
+<h2>✨ Enchantment Table</h2>
+<p>Put <b>1 gold</b> and your currently equipped tool or sword into the slots.</p>
+<p>Gold Slot: <span id="goldSlot">0 gold</span></p>
+<p>Tool Slot: <span id="toolSlot">None</span></p>
+<button onclick="enchantCurrent()">ENCHANT</button>
+<button onclick="closeEnchant()">Close</button>
+<p id="enchantMsg" class="small"></p>
+</div>
+
+<div id="chest">
+<h2>Chest</h2>
+<p id="chestText">Loot!</p>
+<button onclick="takeChestLoot()">TAKE ALL</button>
+<button onclick="closeChest()">Close</button>
+</div>
+
+<div id="dead"><div><h1>YOU DIED</h1><p id="deathMessage">Survival mode: respawn and try again.</p><button id="respawnButton" onclick="respawnPlayer()">RESPAWN</button><button id="hardcoreRestart" onclick="location.reload()" style="display:none">NEW HARDCORE WORLD</button></div></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');let W,H;
+function resize(){W=innerWidth;H=innerHeight;c.width=W;c.height=H}addEventListener('resize',resize);resize();
+
+const colors={
+grass:['#62b83f','#3d7d25'],dirt:['#8b5a32','#633c22'],stone:['#8b8b8b','#5f5f5f'],
+wood:['#a66b35','#6b431f'],leaves:['#3f9b3d','#246b28'],sand:['#e4cf86','#b49b56'],
+coal:['#303030','#171717'],iron:['#c98c72','#8f5d4d'],gold:['#f0c52e','#a67e0e'],
+diamond:['#52e2e6','#218e9a'],netherite:['#564d58','#2b252d'],obsidian:['#34224f','#171024'],
+craftingTable:['#a56d38','#69421f'],netherrack:['#9a4038','#60251f'],glowstone:['#ffd05a','#b77923'],
+bedrock:['#3b3b3b','#171717'],planks:['#c18a4b','#7b4c25'],chest:['#c98932','#744313'],
+portal:['#7141c2','#31175f'],tnt:['#c9322b','#7e1c18'],basalt:['#4c4748','#292627'],
+soulSand:['#5d4a3d','#352a24'],netherBrick:['#5a2528','#351519'],lava:['#ff8a18','#a92d0b'],
+fire:['#ff9d18','#d33b08'],rail:['#8c744f','#4c3b27'],woodSupport:['#9c6330','#5f391e'],slimeball:['#77c94b','#397c26'],blazeRod:['#e6a43c','#8b4a19'],totem:['#d6b34b','#73521b'],eye:['#8bd5a8','#286c65'],endPortalFrame:['#4d8a65','#244b3a'],endPortalFrameFilled:['#76c7a4','#245d4d'],endPortal:['#17142f','#080719'],endStone:['#d8d1a5','#99916a'],chorusPlant:['#7a3d9c','#48205f'],endCrystal:['#e9c7ff','#8b55b5']
+};
+const solid=t=>!!t && t!=='portal' && t!=='water' && t!=='lava' && t!=='fire',key=(x,y,z)=>`${x},${y},${z}`;
+const N=64,D=64,world=new Map();
+function setB(x,y,z,t){if(x>=0&&x<N&&z>=0&&z<D&&y>=0&&y<40)world.set(key(x,y,z),t)}
+function getB(x,y,z){return world.get(key(x,y,z))||null}
+function rnd(x,z){let n=Math.sin(x*91.17+z*217.33)*43758.545;return n-Math.floor(n)}
+function terrain(x,z){return Math.max(3,Math.min(13,8+Math.floor(Math.sin(x*.18)*2+Math.cos(z*.21)*2+Math.sin((x-z)*.08)*2)))}
+
+const chests=new Map(),portals=[],endPortalSites=[];
+function addChest(x,y,z,loot){chests.set(key(x,y,z),{x,y,z,loot});setB(x,y,z,'chest')}
+function addPortal(cx,cz){
+  let h=terrain(cx,cz);
+  for(let y=1;y<=5;y++){setB(cx-3,h+y,cz,'obsidian');setB(cx+3,h+y,cz,'obsidian')}
+  for(let x=cx-3;x<=cx+3;x++){setB(x,h+1,cz,'obsidian');setB(x,h+5,cz,'obsidian')}
+  setB(cx-3,h+2,cz,'netherrack');setB(cx+3,h+4,cz,'netherrack');
+  setB(cx+1,h+5,cz,'netherrack');
+  for(let y=2;y<=4;y++)setB(cx,h+y,cz,'portal');
+  addChest(cx+5,h+1,cz,{diamond:4,gold:8,obsidian:4,iron:10});
+  portals.push({x:cx,z:cz,y:h+2});
+}
+
+function addEndPortal(cx,cz){
+  const h=terrain(cx,cz);
+  // A naturally generated stronghold-style room with twelve empty frame blocks.
+  for(let x=cx-6;x<=cx+6;x++)for(let z=cz-6;z<=cz+6;z++){
+    if(Math.abs(x-cx)===6||Math.abs(z-cz)===6)setB(x,h+1,z,'stone');
+  }
+  for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++){
+    if(Math.abs(x-cx)===2&&Math.abs(z-cz)<2 || Math.abs(z-cz)===2&&Math.abs(x-cx)<2)setB(x,h+1,z,'endPortalFrame');
+  }
+  for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++)setB(x,h,z,'stone');
+  // Store the center so the activated portal can be filled in later.
+  endPortalSites.push({x:cx,z:cz,y:h+1});
+}
+function activateEndPortal(site){
+  let filled=0;
+  for(let x=site.x-2;x<=site.x+2;x++)for(let z=site.z-2;z<=site.z+2;z++)if(getB(x,site.y,z)==='endPortalFrameFilled')filled++;
+  if(filled>=12){
+    for(let x=site.x-2;x<=site.x+2;x++)for(let z=site.z-2;z<=site.z+2;z++)if(Math.abs(x-site.x)<=1&&Math.abs(z-site.z)<=1)setB(x,site.y,z,'endPortal');
+    document.getElementById('saveStatus').textContent='The End Portal is complete!';
+  }
+}
+
+function nearActivatedEndPortal(){
+ for(const site of endPortalSites){
+  if(getB(site.x,site.y,site.z)==='endPortal' && Math.hypot(player.x-(site.x+.5),player.z-(site.z+.5))<2.8 && Math.abs(player.y-(site.y+1))<3.5)return true;
+ }
+ return false;
+}
+
+function addTemple(cx,cz){
+  let h=terrain(cx,cz);
+  for(let x=cx-4;x<=cx+4;x++)for(let z=cz-4;z<=cz+4;z++){
+    if(Math.abs(x-cx)<=3&&Math.abs(z-cz)<=3)setB(x,h+1,z,'sand');
+  }
+  for(let y=2;y<=5;y++){
+    for(const dx of [-4,4])for(let dz=-4;dz<=4;dz++)setB(cx+dx,h+y,cz+dz,'sand');
+    for(const dz of [-4,4])for(let dx=-3;dx<=3;dx++)setB(cx+dx,h+y,cz+dz,'sand');
+  }
+  for(let x=cx-2;x<=cx+2;x++)for(let z=cz-2;z<=cz+2;z++)setB(x,h+5,z,'sand');
+  for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++)setB(x,h-1,z,'tnt');
+  addChest(cx,h+1,cz,{diamond:5,gold:14,iron:12,tnt:4});
+}
+
+function addMineshaft(cx,cz){
+  let base=Math.max(2,terrain(cx,cz)-5);
+  for(let i=-9;i<=9;i++){
+    for(let z=-1;z<=1;z++){
+      setB(cx+i,base,cz+z,'planks');
+      if(Math.abs(i)%3===0){
+        setB(cx+i,base+1,cz-2,'woodSupport');
+        setB(cx+i,base+1,cz+2,'woodSupport');
+        setB(cx+i,base+3,cz-2,'woodSupport');
+        setB(cx+i,base+3,cz+2,'woodSupport');
+        for(let yy=1;yy<=3;yy++)setB(cx+i,base+yy,cz-2,'woodSupport');
+        for(let yy=1;yy<=3;yy++)setB(cx+i,base+yy,cz+2,'woodSupport');
+      }
+      if(i%2===0)setB(cx+i,base+1,cz,'rail');
+    }
+  }
+  addChest(cx-6,base+1,cz,{diamond:4,gold:12,iron:18,obsidian:4});
+  addChest(cx+7,base+1,cz,{diamond:3,gold:16,iron:14,coal:20,wood:12});
+}
+
+function addFortress(){
+  const cx=32,cz=32,base=6;
+  for(let x=cx-12;x<=cx+12;x++)for(let z=cz-9;z<=cz+9;z++){
+    if(Math.abs(x-cx)<=2||Math.abs(z-cz)<=2)setB(x,base,z,'netherBrick');
+  }
+  for(let x=cx-12;x<=cx+12;x+=4)for(let y=base+1;y<=base+5;y++){
+    setB(x,y,cz-9,'netherBrick');setB(x,y,cz+9,'netherBrick');
+  }
+  for(let z=cz-9;z<=cz+9;z+=4)for(let y=base+1;y<=base+5;y++){
+    setB(cx-12,y,z,'netherBrick');setB(cx+12,y,z,'netherBrick');
+  }
+  for(let x=cx-4;x<=cx+4;x++)for(let z=cz-4;z<=cz+4;z++)setB(x,base+1,z,'netherBrick');
+  addChest(cx-8,base+1,cz,{netherite:4,diamond:6,gold:18,iron:16,obsidian:6});
+  addChest(cx+8,base+1,cz,{netherite:3,diamond:8,gold:20,iron:12});
+}
+
+function addBastion(cx,cz){
+  let h=6;
+  for(let x=cx-7;x<=cx+7;x++)for(let z=cz-7;z<=cz+7;z++){
+    if(Math.abs(x-cx)===7||Math.abs(z-cz)===7)setB(x,h,z,'basalt');
+    if((Math.abs(x-cx)===5||Math.abs(z-cz)===5)&&ySafe(h+1))setB(x,h+1,z,'basalt');
+  }
+  for(let x=cx-4;x<=cx+4;x++)for(let z=cz-4;z<=cz+4;z++)setB(x,h,z,'netherBrick');
+  addChest(cx, h+1, cz,{netherite:10,diamond:10,gold:35,iron:20,obsidian:8});
+}
+function ySafe(y){return y>=0&&y<40}
+
+function generate(){
+ for(let x=0;x<N;x++)for(let z=0;z<D;z++){
+  let h=terrain(x,z);
+  for(let y=0;y<=h;y++){
+   let t=y===0?'bedrock':y===h?'grass':y>=h-2?'dirt':'stone';
+   if(y>1&&y<h-2){
+    let q=rnd(x*7+y,z*5+y);
+    if(q>.985)t='diamond';else if(q>.955)t='gold';else if(q>.91)t='iron';else if(q>.84)t='coal';
+   }
+   setB(x,y,z,t);
+  }
+  if(rnd(x,z)>.972&&h>7){
+   for(let y=1;y<=4;y++)setB(x,h+y,z,'wood');
+   for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=2;dy<=4;dy++)
+    if(Math.abs(dx)+Math.abs(dz)+(dy===2?1:0)<4&&!getB(x+dx,h+dy,z+dz))setB(x+dx,h+dy,z+dz,'leaves');
+  }
+ }
+ for(let v=0;v<7;v++){
+  let x=8+Math.floor(rnd(v+40,2)*45),z=8+Math.floor(rnd(v+40,9)*45),h=terrain(x,z);
+  if(Math.abs(x-32)<8&&Math.abs(z-32)<8)continue;
+  for(let bx=x-3;bx<=x+3;bx++)for(let bz=z-3;bz<=z+3;bz++){
+   let bh=terrain(bx,bz);
+   if(Math.abs(bx-x)===3||Math.abs(bz-z)===3)for(let y=bh+1;y<=bh+3;y++)setB(bx,y,bz,'planks');
+  }
+  for(let bx=x-2;bx<=x+2;bx++)for(let bz=z-2;bz<=z+2;bz++){
+   let bh=terrain(bx,bz);
+   for(let y=bh+1;y<=bh+3;y++)if(getB(bx,y,bz)==='planks')world.delete(key(bx,y,bz));
+  }
+  for(let bx=x-5;bx<=x+5;bx++)for(let bz=z-1;bz<=z+1;bz++){
+   let bh=terrain(bx,bz);setB(bx,bh,bz,'planks');
+  }
+  addChest(x,h+1,z,{iron:12,diamond:3,gold:10,coal:12,stone:12,wood:8,obsidian:2});
+ }
+ for(let i=0;i<12;i++){
+  let x=5+Math.floor(rnd(i+300,1)*54),z=5+Math.floor(rnd(i+300,8)*54),h=terrain(x,z);
+  addChest(x,h+1,z,{diamond:2+Math.floor(rnd(i,1)*5),iron:8+Math.floor(rnd(i,2)*12),gold:4+Math.floor(rnd(i,3)*10),obsidian:2,wood:6});
+ }
+ for(let i=0;i<5;i++){
+  let x=12+Math.floor(rnd(i+700,1)*40),z=12+Math.floor(rnd(i+700,8)*40);
+  if(Math.abs(x-32)<10&&Math.abs(z-32)<10)continue;
+  addPortal(x,z);
+ }
+ for(let i=0;i<3;i++){
+   let x=8+Math.floor(rnd(i+900,1)*48),z=8+Math.floor(rnd(i+900,9)*48);
+   if(Math.abs(x-32)<9&&Math.abs(z-32)<9)continue;
+   addTemple(x,z);
+ }
+ for(let i=0;i<4;i++){
+   let x=8+Math.floor(rnd(i+1000,2)*48),z=8+Math.floor(rnd(i+1000,7)*48);
+   addMineshaft(x,z);
+ }
+ endPortalSites.length=0;
+ addEndPortal(18+Math.floor(rnd(1777,2)*28),18+Math.floor(rnd(1777,8)*28));
+}
+generate();
+for(let i=0;i<10;i++){let x=3+Math.floor(rnd(i+100,1)*58),z=3+Math.floor(rnd(i+100,8)*58),h=terrain(x,z);setB(x,h+1,z,'water')}
+for(let i=0;i<6;i++){let x=4+Math.floor(rnd(i+200,2)*56),z=4+Math.floor(rnd(i+200,9)*56),h=terrain(x,z);setB(x,h+1,z,'lava')}
+
+const inv={wood:12,planks:0,stone:0,cobblestone:0,coal:0,iron:0,gold:0,diamond:0,netherite:0,obsidian:0,lava:0,water:0,craftingTable:0,enchantmentTable:0,grass:0,dirt:0,sand:0,leaves:0,tnt:0,slimeball:0,blazeRod:0,totem:0,eye:0,egg:0};
+const items=[
+ ['wood','WOOD'],['stone','STONE'],['dirt','DIRT'],['grass','GRASS'],['sand','SAND'],['obsidian','OBSIDIAN'],
+ ['craftingTable','TABLE'],['enchantmentTable','ENCHANT'],['iron','IRON'],['diamond','DIAMOND'],['planks','PLANK'],['cobblestone','COBBLE'],
+ ['gold','GOLD'],['netherite','NETHERITE'],['slimeball','SLIMEBALL'],['blazeRod','BLAZE ROD'],['totem','TOTEM'],['eye','EYE OF ENDER'],['egg','DRAGON EGG']
+];
+let selected=0,tool='woodPick',sword=0,armor='none',activeSlot='tool';
+const ownedTools=['woodPick'],ownedSwords=[],ownedArmor=[];
+let enchantedTool=false, enchantedSword=false;
+const tools={
+ woodPick:{type:'pick',level:1,name:'Wood Pickaxe',damage:2},
+ stonePick:{type:'pick',level:2,name:'Stone Pickaxe',damage:3},
+ ironPick:{type:'pick',level:3,name:'Iron Pickaxe',damage:4},
+ diamondPick:{type:'pick',level:4,name:'Diamond Pickaxe',damage:5},
+ netheritePick:{type:'pick',level:5,name:'Netherite Pickaxe',damage:7}
+};
+const swords={stoneSword:4,ironSword:6,diamondSword:9,netheriteSword:14};
+const armorBonus={none:0,stoneArmor:5,ironArmor:10,diamondArmor:50,netheriteArmor:100};
+let maxHealth=20;
+function recalcHealth(heal=false){
+ maxHealth=20+(armorBonus[armor]||0);
+ if(heal)player.health=maxHealth; else player.health=Math.min(player.health,maxHealth);
+}
+function currentItem(){return items[selected][0]}
+function getHotbarSlots(){
+ const slots=[];
+ ownedTools.forEach(id=>slots.push({kind:'tool',id,label:tools[id].name,color:'#8b8b8b'}));
+ ownedSwords.forEach(id=>slots.push({kind:'sword',id,label:id.replace(/([A-Z])/g,' $1'),color:'#b9d6e8'}));
+ items.forEach(it=>{if((inv[it[0]]||0)>0)slots.push({kind:'item',item:it[0],label:it[1],color:colors[it[0]]?.[0]||'#aaa'})});
+ return slots.slice(0,9);
+}
+function selectHotbarSlot(index){
+ const it=getHotbarSlots()[index];
+ if(!it)return;
+ if(it.kind==='tool'){tool=it.id;activeSlot='tool'}
+ else if(it.kind==='sword'){sword=it.id;activeSlot='sword'}
+ else{activeSlot='item';selected=items.findIndex(x=>x[0]===it.item)}
+ updateBar();renderUI();
+}
+function updateBar(){
+ const bar=document.getElementById('bar');if(!bar)return;
+ bar.innerHTML='';
+ const slots=getHotbarSlots();
+ slots.forEach((it,i)=>{
+  const d=document.createElement('div');
+  const isSelected=it.kind==='tool'&&activeSlot==='tool'&&tool===it.id ||
+                   it.kind==='sword'&&activeSlot==='sword'&&sword===it.id ||
+                   it.kind==='item'&&activeSlot==='item'&&currentItem()===it.item;
+  d.className='slot '+(isSelected?'sel':'');
+  d.style.cursor='pointer';d.title=`${i+1}: ${it.label}`;
+  const short=it.kind==='tool'?'PICK':it.kind==='sword'?'SWORD':it.label;
+  d.innerHTML=`<small style="position:absolute;left:3px;top:1px;color:#fff;text-shadow:1px 1px #000">${i+1}</small><div class="icon" style="background:${it.color}"></div><span>${short}</span><b class="count">${it.kind==='item'?(inv[it.item]||0):'✓'}</b>`;
+  d.onclick=()=>selectHotbarSlot(i);bar.appendChild(d);
+ });
+ renderArmorInventory();renderGearInventory();
+}
+function renderArmorInventory(){
+ const equipped=document.getElementById('equippedArmor');
+ const owned=document.getElementById('ownedArmor');
+ if(!equipped||!owned)return;
+ const pretty=id=>id==='none'?'None':id.replace('Armor',' Armor');
+ equipped.innerHTML=`Armor slot: <b>${pretty(armor)}</b> <span class="small">(+${armorBonus[armor]||0} hearts)</span>`;
+ owned.innerHTML='';
+ if(!ownedArmor.length){owned.textContent='No unequipped armor';return}
+ ownedArmor.forEach(id=>{
+  const b=document.createElement('button');
+  b.textContent='Equip '+pretty(id);
+  b.onclick=()=>equipArmor(id);
+  owned.appendChild(b);
+ });
+}
+function renderGearInventory(){
+ const box=document.getElementById('ownedGear');
+ if(!box)return;
+ box.innerHTML='';
+ const add=(id,kind)=>{
+  const row=document.createElement('div');
+  row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;padding:5px;background:#333';
+  const label=document.createElement('span');
+  label.textContent=kind==='tool'?tools[id].name:id.replace(/([A-Z])/g,' $1');
+  const button=document.createElement('button');
+  button.textContent=(kind==='tool'?tool===id:sword===id)?'Equipped':'Equip';
+  button.onclick=()=>{
+   if(kind==='tool'){tool=id;activeSlot='tool'}
+   else{sword=id;activeSlot='sword'}
+   updateBar();renderUI();
+  };
+  row.append(label,button);box.appendChild(row);
+ };
+ ownedTools.forEach(id=>add(id,'tool'));
+ ownedSwords.forEach(id=>add(id,'sword'));
+ if(!ownedTools.length&&!ownedSwords.length)box.textContent='No tools or swords';
+}
+function equipArmor(id){
+ if(!ownedArmor.includes(id))return;
+ if(armor!=='none')ownedArmor.push(armor);
+ ownedArmor.splice(ownedArmor.indexOf(id),1);
+ armor=id;recalcHealth(true);renderArmorInventory();renderUI();
+}
+function have(a,n){return (inv[a]||0)>=n}
+function take(a,n){inv[a]=(inv[a]||0)-n}
+function give(a,n){if(n>0)inv[a]=(inv[a]||0)+n}
+function craft(r){
+ if(r==='woodPick'&&have('wood',3)){take('wood',3);if(!ownedTools.includes('woodPick'))ownedTools.push('woodPick');tool='woodPick';activeSlot='tool'}
+ else if(r==='stonePick'&&have('cobblestone',3)&&have('wood',2)){take('cobblestone',3);take('wood',2);if(!ownedTools.includes('stonePick'))ownedTools.push('stonePick');tool='stonePick';activeSlot='tool'}
+ else if(r==='ironPick'&&have('iron',3)&&have('wood',2)){take('iron',3);take('wood',2);if(!ownedTools.includes('ironPick'))ownedTools.push('ironPick');tool='ironPick';activeSlot='tool'}
+ else if(r==='diamondPick'&&have('diamond',3)&&have('wood',2)){take('diamond',3);take('wood',2);if(!ownedTools.includes('diamondPick'))ownedTools.push('diamondPick');tool='diamondPick';activeSlot='tool'}
+ else if(r==='netheritePick'&&have('netherite',3)&&have('diamond',2)){take('netherite',3);take('diamond',2);if(!ownedTools.includes('netheritePick'))ownedTools.push('netheritePick');tool='netheritePick';activeSlot='tool'}
+ else if(r==='planks'&&have('wood',1)){take('wood',1);give('planks',4)}
+ else if(r==='craftingTable'&&have('planks',4)){take('planks',4);give('craftingTable',1)}
+ else if(r==='obsidian'&&have('lava',4)&&have('water',4)){take('lava',4);take('water',4);give('obsidian',1)}
+ else if(r==='enchantmentTable'&&have('obsidian',4)&&have('diamond',2)){take('obsidian',4);take('diamond',2);give('enchantmentTable',1)}
+ else if(r==='eye'&&have('blazeRod',1)&&have('slimeball',1)){take('blazeRod',1);take('slimeball',1);give('eye',1)}
+ else if(r==='netheriteSword'&&have('netherite',2)&&have('diamond',1)){take('netherite',2);take('diamond',1);if(!ownedSwords.includes(r))ownedSwords.push(r);sword=r;activeSlot='sword'}
+ else if(r.endsWith('Sword')){
+  let mat=r.startsWith('stone')?'stone':r.startsWith('iron')?'iron':'diamond';
+  if(have(mat,2)&&have('wood',1)){take(mat,2);take('wood',1);if(!ownedSwords.includes(r))ownedSwords.push(r);sword=r;activeSlot='sword'}
+ }
+ else if(r==='stoneArmor'&&have('stone',24)){take('stone',24);if(armor!=='none')ownedArmor.push(armor);armor=r;recalcHealth(true)}
+ else if(r==='ironArmor'&&have('iron',24)){take('iron',24);if(armor!=='none')ownedArmor.push(armor);armor=r;recalcHealth(true)}
+ else if(r==='diamondArmor'&&have('diamond',24)){take('diamond',24);if(armor!=='none')ownedArmor.push(armor);armor=r;recalcHealth(true)}
+ else if(r==='netheriteArmor'&&have('netherite',24)){take('netherite',24);if(armor!=='none')ownedArmor.push(armor);armor=r;recalcHealth(true)}
+ updateBar();renderUI()
+}
+
+let inNether=false,netherReturn={x:32.5,y:15,z:32.5},overworldBackup=null;
+function enterNether(){
+ if(inNether||inEnd)return;
+ overworldBackup={world:[...world.entries()],chests:[...chests.entries()],portals:portals.slice(),endPortalSites:endPortalSites.slice(),slimes:slimes.map(m=>({...m}))};
+ inNether=true;netherReturn={x:player.x,y:player.y,z:player.z};
+ document.getElementById('craft').style.display='none';
+ world.clear();chests.clear();portals.length=0;endPortalSites.length=0;slimes.length=0;blazes.length=0;
+ for(let x=0;x<N;x++)for(let z=0;z<D;z++){
+  for(let y=0;y<6;y++)setB(x,y,z,'netherrack');
+  if(rnd(x,z)>.88)setB(x,6,z,'glowstone');
+  if(rnd(x+40,z+20)>.965)setB(x,1,z,'lava');
+  if(rnd(x+70,z+30)>.975)setB(x,2,z,'soulSand');
+  for(let y=1;y<5;y++){
+   let q=rnd(x*13+y,z*17+y);
+   if(q>.992)setB(x,y,z,'netherite');
+  }
+ }
+ addFortress();
+ addBastion(12,14);addBastion(52,50);addBastion(13,50);
+ addChest(45,7,18,{netherite:6,diamond:8,gold:30,iron:20,obsidian:8});
+ for(let i=0;i<7;i++)blazes.push({x:18+rnd(i+44,3)*28,z:18+rnd(i+44,8)*28,y:7+rnd(i+44,5)*5,hp:20,cd:rnd(i,4)*1.5});
+ player.x=32.5;player.z=32.5;player.y=8;recalcHealth(true);
+}
+function exitNether(){
+ if(!inNether)return;
+ inNether=false;
+ if(overworldBackup){
+  world.clear();for(const [k,v] of overworldBackup.world)world.set(k,v);
+  chests.clear();for(const [k,v] of overworldBackup.chests)chests.set(k,v);
+  portals.splice(0,portals.length,...overworldBackup.portals);endPortalSites.splice(0,endPortalSites.length,...overworldBackup.endPortalSites);
+  slimes.splice(0,slimes.length,...overworldBackup.slimes);blazes.length=0;overworldBackup=null;
+ }else{
+  world.clear();chests.clear();portals.length=0;endPortalSites.length=0;generate();
+  for(let i=0;i<10;i++){let x=3+Math.floor(rnd(i+100,1)*58),z=3+Math.floor(rnd(i+100,8)*58),h=terrain(x,z);setB(x,h+1,z,'water')}
+  for(let i=0;i<6;i++){let x=4+Math.floor(rnd(i+200,2)*56),z=4+Math.floor(rnd(i+200,9)*58),h=terrain(x,z);setB(x,h+1,z,'lava')}
+ }
+ player.x=netherReturn.x;player.y=netherReturn.y;player.z=netherReturn.z;
+}
+let inEnd=false,endReturn={x:32.5,y:15,z:32.5},endBackup=null,enderDragon=null,enderDragonDefeated=false;
+function enterEnd(){
+ if(inEnd||inNether)return;
+ endBackup={world:[...world.entries()],chests:[...chests.entries()],portals:portals.slice(),endPortalSites:endPortalSites.slice(),slimes:slimes.map(m=>({...m})),blazes:blazes.map(m=>({...m}))};
+ endReturn={x:player.x,y:player.y,z:player.z};inEnd=true;inNether=false;
+ document.getElementById('craft').style.display='none';world.clear();chests.clear();portals.length=0;endPortalSites.length=0;slimes.length=0;blazes.length=0;
+ // The End: a floating central island surrounded by smaller islands and obsidian towers.
+ for(let x=0;x<N;x++)for(let z=0;z<D;z++){
+  const dx=x-32,dz=z-32,r=Math.hypot(dx,dz),edge=16+Math.sin(x*.7)*.8+Math.cos(z*.63)*.8;
+  if(r<edge){const top=9+Math.floor(Math.sin(x*.32)*1.2+Math.cos(z*.29)*1.1);for(let y=4;y<=top;y++)setB(x,y,z,'endStone');}
+  else if(r>21&&r<26&&rnd(x+500,z+700)>.86){for(let y=5;y<=8;y++)setB(x,y,z,'endStone');}
+ }
+ // Chorus plants on the main island.
+ for(let i=0;i<18;i++){
+  const x=18+Math.floor(rnd(i+1200,3)*28),z=18+Math.floor(rnd(i+1200,8)*28),h=9+Math.floor(Math.sin(x*.32)*1.2+Math.cos(z*.29)*1.1);
+  if(Math.hypot(x-32,z-32)>5&&Math.hypot(x-32,z-32)<14){for(let y=1;y<=3;y++)setB(x,h+y,z,'chorusPlant');}
+ }
+ // Six tall obsidian pillars with glowing crystal tops.
+ const pillars=[[21,21],[43,21],[21,43],[43,43],[32,17],[32,47]];
+ for(let i=0;i<pillars.length;i++){
+  const [x,z]=pillars[i],base=9,top=24+(i%3)*3;
+  for(let y=base;y<=top;y++)setB(x,y,z,'obsidian');
+  setB(x,top+1,z,'endCrystal');
+ }
+ // Exit portal on the central island; players arrive a short walk away from it.
+ for(let x=30;x<=34;x++)for(let z=30;z<=34;z++)if(Math.abs(x-32)<=1&&Math.abs(z-32)<=1)setB(x,9,z,'endPortal');
+ enderDragon=enderDragonDefeated?null:{x:32.5,y:22,z:19.5,hp:300,maxHp:300,cd:1.5,phase:0};
+ player.x=32.5;player.z=40.5;player.y=14;player.vx=player.vy=player.vz=0;player.yaw=0;recalcHealth(true);renderUI();
+}
+function exitEnd(){
+ if(!inEnd)return;
+ inEnd=false;enderDragon=null;
+ if(endBackup){
+  world.clear();for(const [k,v] of endBackup.world)world.set(k,v);
+  chests.clear();for(const [k,v] of endBackup.chests)chests.set(k,v);
+  portals.splice(0,portals.length,...endBackup.portals);endPortalSites.splice(0,endPortalSites.length,...endBackup.endPortalSites);
+  slimes.splice(0,slimes.length,...endBackup.slimes);blazes.splice(0,blazes.length,...endBackup.blazes);endBackup=null;
+ }
+ player.x=endReturn.x;player.y=endReturn.y;player.z=endReturn.z;player.vx=player.vy=player.vz=0;recalcHealth(true);renderUI();
+}
+
+function cycleHotbar(dir){
+ const slots=getHotbarSlots(); if(!slots.length)return;
+ let cur=activeSlot==='item'?currentItem():activeSlot==='tool'?tool:sword;
+ let idx=slots.findIndex(it=>(it.kind==='tool'&&it.id===cur)||(it.kind==='sword'&&it.id===cur)||(it.kind==='item'&&it.item===cur));
+ if(idx<0)idx=0;
+ selectHotbarSlot((idx+dir+slots.length)%slots.length);
+}
+function toggleCraft(){let e=document.getElementById('craft');e.style.display=e.style.display==='block'?'none':'block';if(e.style.display==='block'){updateBar();renderArmorInventory()}}
+function openChest(obj){
+ currentChest=obj;let parts=[];
+ for(const [k,v] of Object.entries(obj.loot))if(v)parts.push(`${k}: ${v}`);
+ document.getElementById('chestText').innerHTML=parts.length?parts.join('<br>'):'Empty';
+ document.getElementById('chest').style.display='block';
+}
+let currentChest=null;
+function takeChestLoot(){
+ if(!currentChest)return;
+ for(const [k,v] of Object.entries(currentChest.loot))give(k,v);
+ world.delete(key(currentChest.x,currentChest.y,currentChest.z));chests.delete(key(currentChest.x,currentChest.y,currentChest.z));
+ currentChest=null;document.getElementById('chest').style.display='none';updateBar();renderUI();
+}
+function closeChest(){currentChest=null;document.getElementById('chest').style.display='none'}
+
+let player={x:32.5,y:20,z:32.5,vx:0,vy:0,vz:0,yaw:0,pitch:0,health:20,ground:false};
+while(getB(Math.floor(player.x),Math.floor(player.y-1),Math.floor(player.z)))player.y++;
+recalcHealth(true);
+let started=false,dead=false,keys={};
+let selectedMode='survival',gameMode='survival',playerName='Player';
+let peer=null,roomConn=null,isRoomHost=false,remotePlayers=new Map(),netReady=false,activeRoomCode=null;
+const avatarColors=['#397bd6','#d65b39','#36a66b','#a15bd6','#d6a52f','#31a9b8'];
+function colorForId(id){let h=0;for(let i=0;i<String(id).length;i++)h=(h*31+String(id).charCodeAt(i))>>>0;return avatarColors[h%avatarColors.length];}
+function setMode(mode){selectedMode=mode;document.getElementById('survivalMode').classList.toggle('selected',mode==='survival');document.getElementById('hardcoreMode').classList.toggle('selected',mode==='hardcore');document.getElementById('modeDescription').textContent=mode==='hardcore'?'Hardcore: one life. When you are defeated, that world ends.':'Survival: you can respawn when you are defeated.';}
+document.getElementById('survivalMode').onclick=()=>setMode('survival');
+document.getElementById('hardcoreMode').onclick=()=>setMode('hardcore');
+function beginGame(useSelected=true){if(useSelected)gameMode=selectedMode;playerName=(document.getElementById('playerName').value.trim()||'Player').slice(0,16);started=true;document.getElementById('menu').style.display='none';document.getElementById('saveControls').style.display='block';c.focus();if(c.requestPointerLock)c.requestPointerLock();}
+function roomStatus(msg){document.getElementById('netStatus').textContent=msg;}
+function validRoom(v){let n=Number(v);return Number.isInteger(n)&&n>=1&&n<=50?n:null;}
+function setupPeer(mode,code){
+ activeRoomCode=code;
+ if(typeof Peer==='undefined'){roomStatus('Could not load multiplayer library. Check your internet connection and reload.');return;}
+ roomStatus(mode==='host'?'Creating room '+code+'…':'Connecting to room '+code+'…');
+ const roomId='blockcraft-survival-room-'+code;
+ peer=mode==='host'?new Peer(roomId):new Peer();
+ peer.on('open',()=>{
+  if(mode==='host'){isRoomHost=true;gameMode=selectedMode;roomStatus('Room '+code+' is open. Share the number '+code+' with your friend.');beginGame(false);}
+  else {roomConn=peer.connect(roomId,{reliable:true});wireConnection(roomConn,true);}
+ });
+ peer.on('connection',conn=>{
+  if(roomConn&&roomConn.open){conn.close();return;}
+  roomConn=conn;wireConnection(conn,false);
+ });
+ peer.on('error',err=>{roomStatus(err.type==='unavailable-id'?'That room number is already being used. Try another.':err.type==='peer-unavailable'?'Room not found. Ask the host to create it first.':'Connection error: '+err.type);});
+}
+function wireConnection(conn,joining){
+ conn.on('open',()=>{
+  roomConn=conn;netReady=true;roomStatus('Connected! You are playing together.');
+  if(isRoomHost)sendNet({type:'world',blocks:[...world.entries()],gameMode});
+  beginGame(false);
+ });
+ conn.on('data',msg=>{
+  if(!msg||typeof msg!=='object')return;
+  if(msg.type==='world'&&Array.isArray(msg.blocks)){world.clear();for(const [k,v] of msg.blocks)world.set(k,v);if(msg.gameMode==='hardcore'||msg.gameMode==='survival'){gameMode=msg.gameMode;selectedMode=msg.gameMode;}}
+  if(msg.type==='player'&&msg.id){const old=remotePlayers.get(msg.id);const incoming=msg.player;remotePlayers.set(msg.id,old?{...old,...incoming,target:{x:incoming.x,y:incoming.y,z:incoming.z,yaw:incoming.yaw}}:{...incoming,target:{x:incoming.x,y:incoming.y,z:incoming.z,yaw:incoming.yaw}});}
+  if(msg.type==='attack'&&msg.target===myNetId&&!dead){
+   const attacker=remotePlayers.get(msg.attacker);
+   if(attacker){
+    const dx=player.x-attacker.x,dz=player.z-attacker.z,d=Math.hypot(dx,dz);
+    const facing=d>0?(dx*Math.sin(attacker.yaw||0)+dz*Math.cos(attacker.yaw||0))/d:0;
+    if(d<=4.6&&Math.abs(player.y-attacker.y)<2.4&&facing>0.72){
+     const hit=Math.max(1,Math.min(20,Number(msg.damage)||4));damagePlayer(hit);
+    }
+   }
+  }
+  if(msg.type==='block'){if(msg.value)world.set(msg.key,msg.value);else world.delete(msg.key);}
+ });
+ conn.on('close',()=>{netReady=false;remotePlayers.clear();roomStatus('The other player disconnected. You can keep playing solo.');});
+}
+const myNetId=Math.random().toString(36).slice(2);
+const myAvatarColor=colorForId(myNetId);
+function heldItemForNetwork(){if(activeSlot==='tool')return tool==='hand'?'':tool;if(activeSlot==='sword')return sword||'';if(activeSlot==='item')return currentItem()||'';return '';}
+function sendNet(msg){if(roomConn&&roomConn.open)roomConn.send(msg);}
+function netBlock(x,y,z,value){sendNet({type:'block',key:key(x,y,z),value:value||null});}
+function tryHitRemotePlayer(){
+ if(!netReady||activeSlot!=='sword'||!sword)return false;
+ const fx=Math.sin(player.yaw),fz=Math.cos(player.yaw);
+ for(const [id,rp] of remotePlayers){
+  if(!rp)continue;
+  const dx=rp.x-player.x,dz=rp.z-player.z,d=Math.hypot(dx,dz);
+  const facing=d>0?(dx*fx+dz*fz)/d:0;
+  if(d<=4.6&&Math.abs(rp.y-player.y)<2.4&&facing>0.72){
+   sendNet({type:'attack',attacker:myNetId,target:id,yaw:player.yaw,damage:swords[sword]+(enchantedSword?5:0)});
+   return true;
+  }
+ }
+ return false;
+}
+document.getElementById('createRoom').onclick=()=>{const n=validRoom(document.getElementById('createCode').value);if(!n){roomStatus('Enter a whole number from 1 to 50.');return;}setupPeer('host',n);};
+document.getElementById('joinRoom').onclick=()=>{const n=validRoom(document.getElementById('joinCode').value);if(!n){roomStatus('Enter a whole number from 1 to 50.');return;}setupPeer('guest',n);};
+document.getElementById('soloStart').onclick=beginGame;
+addEventListener('keydown',e=>{
+ if(e.repeat&&(e.code==='KeyE'||e.code==='KeyQ'))return;
+ keys[e.code]=true;
+ if(e.code==='KeyE'&&started&&!dead)toggleCraft();
+ if(e.code==='KeyQ'&&started&&!dead){
+  // Q discards the currently held item instead of merely switching to an empty hand.
+  if(activeSlot==='tool'&&tool!=='hand'){
+   ownedTools.splice(ownedTools.indexOf(tool),1);tool='hand';enchantedTool=false;
+  }else if(activeSlot==='sword'&&sword){
+   ownedSwords.splice(ownedSwords.indexOf(sword),1);sword=0;enchantedSword=false;
+  }else if(activeSlot==='item'){
+   const id=currentItem();if((inv[id]||0)>0)take(id,1);
+   if(!have(id,1))activeSlot='tool',tool='hand';
+  }
+  updateBar();renderUI();e.preventDefault();
+ }
+ if(/^Digit[1-9]$/.test(e.code)){selectHotbarSlot(Number(e.code.slice(5))-1);e.preventDefault()}
+ if(e.code==='ArrowRight'||e.code==='ArrowLeft'){cycleHotbar(e.code==='ArrowRight'?1:-1);e.preventDefault()}
+ if(e.code==='Escape'){document.getElementById('craft').style.display='none';closeChest()}
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{keys={};player.vx=0;player.vz=0});
+c.addEventListener('click',()=>{
+ if(started&&!dead&&c.requestPointerLock)c.requestPointerLock();
+});
+document.addEventListener('mousemove',e=>{
+ if(!started||dead||document.pointerLockElement!==c)return;
+ player.yaw+=e.movementX*0.0025;
+ player.pitch-=e.movementY*0.0025;
+ player.pitch=Math.max(-1.35,Math.min(1.35,player.pitch));
+});
+c.addEventListener('contextmenu',e=>e.preventDefault());
+c.addEventListener('mousedown',e=>{
+ if(!started||dead)return;
+ if(e.button===0)action(false);
+ if(e.button===2)action(true);
+});
+
+function forward(){return{x:Math.sin(player.yaw)*Math.cos(player.pitch),y:Math.sin(player.pitch),z:Math.cos(player.yaw)*Math.cos(player.pitch)}}
+function ray(max=7){
+ let f=forward(),ox=player.x,oy=player.y+1.55,oz=player.z,last=null;
+ for(let i=1;i<=max*35;i++){
+  let t=i/35,x=Math.floor(ox+f.x*t),y=Math.floor(oy+f.y*t),z=Math.floor(oz+f.z*t);
+  let b=getB(x,y,z);if(b)return{hit:[x,y,z],last,d:t};last=[x,y,z]
+ }
+ return null;
+}
+function nearPortal(){
+ for(const p of portals)if(Math.hypot(player.x-p.x,player.z-p.z)<3.2&&Math.abs(player.y-p.y)<3)return true;
+ return false;
+}
+function tryHitMob(){
+ const f=forward(),ox=player.x,oy=player.y+1.55,oz=player.z,damage=(swords[sword]||2)+(enchantedSword?5:0);
+ if(inEnd&&enderDragon){const mx=enderDragon.x-ox,my=enderDragon.y-oy,mz=enderDragon.z-oz,t=mx*f.x+my*f.y+mz*f.z; if(t>0&&t<9&&Math.hypot(mx-f.x*t,my-f.y*t,mz-f.z*t)<2.8){enderDragon.hp-=damage;if(enderDragon.hp<=0){enderDragon=null;if(!enderDragonDefeated){enderDragonDefeated=true;give('egg',1);updateBar();document.getElementById('saveStatus').textContent='VICTORY! The Ender Dragon is defeated. You received the Dragon Egg!';}}return true;}}
+ const targets=inNether?blazes:slimes;
+ for(const mob of targets){
+  const mx=mob.x-ox,my=(mob.y||0)+.55-oy,mz=mob.z-oz;
+  const t=mx*f.x+my*f.y+mz*f.z;
+  if(t<=0||t>6)continue;
+  const dx=mx-f.x*t,dy=my-f.y*t,dz=mz-f.z*t;
+  if(Math.hypot(dx,dy,dz)<(inNether?1.15:1.0)){
+   mob.hp-=damage;
+   if(mob.hp<=0){
+    targets.splice(targets.indexOf(mob),1);
+    if(inNether){give('blazeRod',1);give('totem',1)}else give('slimeball',1);
+    updateBar();
+   }
+   return true;
+  }
+ }
+ return false;
+}
+function action(place){
+ if(document.getElementById('craft').style.display==='block'||document.getElementById('chest').style.display==='block'||document.getElementById('enchant').style.display==='block')return;
+ if(!place&&tryHitRemotePlayer())return;
+ if(!place&&activeSlot==='sword'&&sword&&tryHitMob())return;
+ if(inNether&&!place&&Math.hypot(player.x-32,player.z-32)<5&&player.y>6&&player.y<17){exitNether();return}
+ if(inEnd&&!place&&Math.hypot(player.x-32.5,player.z-32.5)<2.8&&player.y>7&&player.y<15){exitEnd();return}
+ if(!place&&nearPortal()){enterNether();return}
+ if(!place&&!inEnd&&nearActivatedEndPortal()){enterEnd();return}
+ let r=ray();if(!r)return;
+ let [x,y,z]=r.hit,b=getB(x,y,z);
+ if(b==='portal'){enterNether();return}
+ if(b==='endPortal'&&!inEnd){enterEnd();return}
+ if(b==='endPortal'&&inEnd){exitEnd();return}
+ if(b==='endPortalFrame'&&place){if(!have('eye',1))return;take('eye',1);world.set(key(x,y,z),'endPortalFrameFilled');activateEndPortal(endPortalSites.find(site=>Math.abs(site.x-x)<=2&&Math.abs(site.z-z)<=2&&site.y===y)||{x:Math.round(x),z:Math.round(z),y});updateBar();return}
+ if(b==='chest'){openChest(chests.get(key(x,y,z)));return}
+ if(b==='enchantmentTable' && place){openEnchant();return}
+ if(b==='tnt'){
+  if(activeSlot==='tool'&&tool==='diamondPick'){
+   world.delete(key(x,y,z));give('tnt',1);netBlock(x,y,z,null);updateBar();return;
+  }
+  if(activeSlot==='tool'&&tool!=='hand'&&tools[tool])damagePlayer(999);
+  return;
+ }
+ if(place){
+  if(activeSlot!=='item')return;
+  let p=r.last;if(!p)return;let[px,py,pz]=p;
+  if(px<0||px>=N||pz<0||pz>=D||py<0||py>=39||getB(px,py,pz))return;
+  if(Math.abs(px+.5-player.x)<.8&&Math.abs(pz+.5-player.z)<.8&&py>=Math.floor(player.y)&&py<=Math.floor(player.y+1.8))return;
+  let item=currentItem();
+  if(!['wood','stone','dirt','grass','sand','obsidian','craftingTable','enchantmentTable','planks','tnt'].includes(item))return;
+  if((inv[item]||0)<=0)return;
+  setB(px,py,pz,item);netBlock(px,py,pz,item);inv[item]--;updateBar();return;
+ }
+ if(activeSlot==='sword'&&sword&&distTo(x+.5,y+.5,z+.5)<6){
+  for(const m of slimes){if(Math.hypot(m.x-(x+.5),m.z-(z+.5))<1.8){m.hp-=swords[sword]+(enchantedSword?5:0);if(m.hp<=0){slimes.splice(slimes.indexOf(m),1);give('slimeball',1);updateBar()}break}}
+  if(inNether){for(const b of blazes){if(Math.hypot(b.x-(x+.5),b.z-(z+.5))<2.2){b.hp-=swords[sword]+(enchantedSword?5:0);if(b.hp<=0){blazes.splice(blazes.indexOf(b),1);give('blazeRod',1);give('totem',1);updateBar()}break}}}
+  return;
+ }
+ let level=activeSlot==='tool'&&tool!=='hand'?tools[tool].level+(enchantedTool?1:0):0;
+ const req={stone:1,coal:1,iron:2,gold:3,diamond:4,obsidian:4,netherite:5};
+ if(req[b]!==undefined&&level<req[b])return;
+ world.delete(key(x,y,z));netBlock(x,y,z,null);
+ let drop=b==='iron'?'iron':b==='gold'?'gold':b==='diamond'?'diamond':b==='netherite'?'netherite':
+   b==='obsidian'?'obsidian':b==='coal'?'coal':b==='stone'?'stone':b;
+ if(b!=='portal'&&b!=='chest'){give(drop,1);if(b==='stone')give('cobblestone',1);}
+ updateBar();
+}
+function openEnchant(){
+ if(!document.getElementById('enchant'))return;
+ document.getElementById('enchant').style.display='block';
+ document.getElementById('goldSlot').textContent=(inv.gold>=1?'1 gold':'0 gold');
+ let current=activeSlot==='sword'&&sword?(sword+' Sword'):(tool==='hand'?'Hand':tools[tool].name);
+ let done=activeSlot==='sword'?enchantedSword:enchantedTool;
+ document.getElementById('toolSlot').textContent=current+(done?' ✨ ENCHANTED':'');
+ document.getElementById('enchantMsg').textContent='';
+}
+function closeEnchant(){document.getElementById('enchant').style.display='none'}
+function enchantCurrent(){
+ if(!document.getElementById('enchant'))return;
+ if(!have('gold',1)){document.getElementById('enchantMsg').textContent='You need 1 gold.';return}
+ if(activeSlot==='sword'&&sword){if(enchantedSword){document.getElementById('enchantMsg').textContent='This sword is already enchanted.';return} take('gold',1);enchantedSword=true;document.getElementById('enchantMsg').textContent='✨ Sword enchanted! +5 damage.'}
+ else if(tool!=='hand'){if(enchantedTool){document.getElementById('enchantMsg').textContent='This tool is already enchanted.';return} take('gold',1);enchantedTool=true;document.getElementById('enchantMsg').textContent='✨ Tool enchanted! Mining level +1.'}
+ else {document.getElementById('enchantMsg').textContent='Equip a tool or sword first.';return}
+ updateBar();renderUI();openEnchant();
+}
+function distTo(x,y,z){return Math.hypot(x-player.x,y-(player.y+1),z-player.z)}
+function solidAt(x,y,z){let b=getB(Math.floor(x),Math.floor(y),Math.floor(z));return b&&b!=='portal'&&b!=='air'}
+function move(dt){
+ let sp=keys.ShiftLeft?8:5,fx=Math.sin(player.yaw),fz=Math.cos(player.yaw),rx=Math.cos(player.yaw),rz=-Math.sin(player.yaw),ax=0,az=0;
+ if(keys.KeyW){ax+=fx;az+=fz}if(keys.KeyS){ax-=fx;az-=fz}if(keys.KeyA){ax-=rx;az-=rz}if(keys.KeyD){ax+=rx;az+=rz}
+ let l=Math.hypot(ax,az)||1;ax=ax/l*sp;az=az/l*sp;
+ player.vx+=(ax-player.vx)*Math.min(1,dt*10);player.vz+=(az-player.vz)*Math.min(1,dt*10);
+ if(keys.Space&&player.ground){player.vy=8;player.ground=false}player.vy-=22*dt;
+ let nx=player.x+player.vx*dt,nz=player.z+player.vz*dt;
+ if(!solidAt(nx-.28,player.y,nz)&&!solidAt(nx+.28,player.y,nz)&&!solidAt(nx-.28,player.y+1.7,nz)&&!solidAt(nx+.28,player.y+1.7,nz))player.x=nx;else player.vx=0;
+ if(!solidAt(player.x,player.y,nz-.28)&&!solidAt(player.x,player.y,nz+.28)&&!solidAt(player.x,player.y+1.7,nz-.28)&&!solidAt(player.x,player.y+1.7,nz+.28))player.z=nz;else player.vz=0;
+ let ny=player.y+player.vy*dt;
+ if(player.vy<0&&(solidAt(player.x-.28,ny,player.z-.28)||solidAt(player.x+.28,ny,player.z+.28)||solidAt(player.x-.28,ny,player.z+.28)||solidAt(player.x+.28,ny,player.z-.28))){
+  player.y=Math.floor(ny)+1;player.vy=0;player.ground=true
+ }else{player.y=ny;player.ground=false}
+ if(player.y<-5)die();
+ if(inNether){
+   let under=getB(Math.floor(player.x),Math.floor(player.y-1),Math.floor(player.z));
+   if(under==='lava')damagePlayer(6*dt);
+   if(player.y<1.2)die();
+ }
+}
+function loseAllItems(){
+ for(const id of Object.keys(inv))inv[id]=0;
+ ownedTools.length=0;ownedSwords.length=0;ownedArmor.length=0;
+ tool='hand';sword=0;armor='none';enchantedTool=false;enchantedSword=false;
+ activeSlot='tool';selected=0;recalcHealth(false);updateBar();renderUI();
+}
+function die(){
+ if(dead)return;
+ if((inv.totem||0)>0){
+  take('totem',1);dead=false;player.x=32.5;player.z=32.5;player.y=20;player.vx=player.vy=player.vz=0;
+  recalcHealth(true);updateBar();renderUI();
+  const status=document.getElementById('saveStatus');status.textContent='Totem used! You returned to spawn with your items.';
+  if(document.exitPointerLock)document.exitPointerLock();return;
+ }
+ dead=true;loseAllItems();document.getElementById('dead').style.display='flex';const hardcore=gameMode==='hardcore';document.getElementById('deathMessage').textContent=hardcore?'Hardcore mode: this world is over. Start a new world to play again.':'Survival mode: you lost all your items. Respawn and start collecting again.';document.getElementById('respawnButton').style.display=hardcore?'none':'inline-block';document.getElementById('hardcoreRestart').style.display=hardcore?'inline-block':'none';if(document.exitPointerLock)document.exitPointerLock()
+}
+function respawnPlayer(){if(gameMode==='hardcore')return;dead=false;player.x=32.5;player.z=32.5;player.y=20;player.vx=player.vy=player.vz=0;recalcHealth(true);document.getElementById('dead').style.display='none';updateBar();renderUI();}
+
+let slimes=[];
+let blazes=[];
+for(let i=0;i<4;i++)slimes.push({x:10+rnd(i,4)*44,z:10+rnd(i,8)*44,y:14,hp:8,cd:0});
+function damagePlayer(n){
+ player.health-=n;
+ if(player.health<=0)die();
+}
+function updateMobs(dt){
+ if(inEnd){
+  if(enderDragon){const d= Math.hypot(player.x-enderDragon.x,player.z-enderDragon.z);enderDragon.phase+=dt;enderDragon.y=20+Math.sin(enderDragon.phase*1.7)*3;
+   if(d>0.01){enderDragon.x+=(player.x-enderDragon.x)/d*.8*dt;enderDragon.z+=(player.z-enderDragon.z)/d*.8*dt;}
+   enderDragon.cd-=dt;const enraged=enderDragon.hp<=enderDragon.maxHp*.5;if(d<5&&enderDragon.cd<=0){damagePlayer(enraged?5:3);enderDragon.cd=enraged?1.0:1.6;}if(enraged&&d>5&&d<15&&enderDragon.cd<=0){damagePlayer(2);enderDragon.cd=1.2;}
+  }return;
+ }
+ if(inNether){
+  for(let b of blazes){
+   let dx=player.x-b.x,dz=player.z-b.z,d=Math.hypot(dx,dz);b.cd-=dt;
+   b.y=7+Math.sin(performance.now()/500+b.x)*1.5;
+   if(d<16&&d>.01){b.x+=dx/d*.65*dt;b.z+=dz/d*.65*dt}
+   if(d<2.2&&b.cd<=0){damagePlayer(4);b.cd=1.4}
+   if(b.cd<0&&d<18){b.cd=2.8}
+  }
+  return;
+ }
+ for(let m of slimes){
+  let dx=player.x-m.x,dz=player.z-m.z,d=Math.hypot(dx,dz);m.y=terrain(Math.floor(m.x),Math.floor(m.z))+1;m.cd-=dt;
+  if(d<12&&d>.01){m.x+=dx/d*1.1*dt;m.z+=dz/d*1.1*dt}
+  if(d<1.4&&m.cd<=0){damagePlayer(2);m.cd=1}
+ }
+}
+function project(x,y,z){
+ let dx=x-player.x,dy=y-(player.y+1.55),dz=z-player.z,sy=Math.sin(player.yaw),cy=Math.cos(player.yaw);
+ let X=dx*cy-dz*sy,Z=dx*sy+dz*cy,sp=Math.sin(player.pitch),cp=Math.cos(player.pitch),Y=dy*cp-Z*sp;Z=dy*sp+Z*cp;
+ if(Z<=.2)return null;let f=700/Z;return[W/2+X*f,H/2-Y*f,f,Z]
+}
+function poly(ps,fill){ctx.beginPath();ps.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+function drawBlock(x,y,z,t){
+ let p=[project(x,y,z),project(x+1,y,z),project(x+1,y,z+1),project(x,y,z+1),project(x,y+1,z),project(x+1,y+1,z),project(x+1,y+1,z+1),project(x,y+1,z+1)];
+ if(p.some(q=>!q))return;
+ let col=colors[t]||['#aaa','#777'];poly([p[4],p[5],p[6],p[7]],col[0]);poly([p[0],p[1],p[5],p[4]],col[1]);poly([p[1],p[2],p[6],p[5]],col[1]);
+ if(t==='chest'){poly([p[4],p[5],p[6],p[7]],'#d99a45');}
+ if(t==='portal'){poly([p[4],p[5],p[6],p[7]],'#6c43bd');}
+}
+function render(){
+ let day=(performance.now()/1000%240)/240,sky=ctx.createLinearGradient(0,0,0,H);
+ if(inEnd){sky.addColorStop(0,'#100d20');sky.addColorStop(1,'#29203d');}else if(inNether){sky.addColorStop(0,'#32120f');sky.addColorStop(1,'#6b241a');}else{sky.addColorStop(0,`rgb(${35+80*day},${65+100*day},${110+100*day})`);sky.addColorStop(1,`rgb(${55+90*day},${85+100*day},${70+100*day})`);}
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ let a=[];for(let[k,t]of world){
+  let[x,y,z]=k.split(',').map(Number),dx=x-player.x,dz=z-player.z;
+  if(dx*dx+dz*dz<30*30)a.push({x,y,z,t,d:dx*dx+dz*dz+y*.01})
+ }
+ a.sort((u,v)=>v.d-u.d);a.forEach(b=>drawBlock(b.x,b.y,b.z,b.t));
+ if(inEnd&&enderDragon){let p=project(enderDragon.x,enderDragon.y,enderDragon.z);if(p&&p[3]<55){let u=Math.min(65,p[2]*.85);ctx.fillStyle='#21152f';ctx.fillRect(p[0]-u*.55,p[1]-u*.42,u*1.1,u*.48);ctx.fillStyle='#59336f';ctx.fillRect(p[0]-u*.9,p[1]-u*.2,u*.55,u*.18);ctx.fillRect(p[0]+u*.35,p[1]-u*.2,u*.55,u*.18);ctx.fillStyle='#a58bb7';ctx.fillRect(p[0]+u*.35,p[1]-u*.42,u*.35,u*.22);ctx.fillStyle='#fff';ctx.fillRect(p[0]+u*.57,p[1]-u*.34,u*.05,u*.05);ctx.font='bold 13px monospace';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText('FINAL BOSS: ENDER DRAGON '+Math.max(0,Math.ceil(enderDragon.hp))+'/'+enderDragon.maxHp,p[0],p[1]-u*.62);ctx.fillStyle='#4b1425';ctx.fillRect(p[0]-u*.65,p[1]-u*.55,u*1.3,5);ctx.fillStyle='#c52f55';ctx.fillRect(p[0]-u*.65,p[1]-u*.55,u*1.3*Math.max(0,enderDragon.hp/enderDragon.maxHp),5);}}
+ if(!inNether&&!inEnd)for(let m of slimes){
+  let p=project(m.x,m.y,m.z);if(p&&p[3]<35){let s=Math.min(48,p[2]*.7);
+   ctx.fillStyle='#55aa55';ctx.fillRect(p[0]-s/2,p[1]-s,s,s);ctx.fillStyle='#111';
+   ctx.fillRect(p[0]-s*.2,p[1]-s*.72,s*.12,s*.12);ctx.fillRect(p[0]+s*.08,p[1]-s*.72,s*.12,s*.12)
+  }
+ }
+ for(let b of blazes){
+  let p=project(b.x,b.y,b.z);if(p&&p[3]<40){let s=Math.min(52,p[2]*.75);
+   ctx.fillStyle='#f0a21b';ctx.fillRect(p[0]-s/2,p[1]-s,s,s);
+   ctx.fillStyle='#ffe06a';ctx.fillRect(p[0]-s*.28,p[1]-s*.62,s*.56,s*.16);
+   ctx.fillStyle='#7a260f';ctx.fillRect(p[0]-s*.2,p[1]-s*.48,s*.12,s*.12);ctx.fillRect(p[0]+s*.08,p[1]-s*.48,s*.12,s*.12);
+  }
+ }
+ for(const [id,rp] of remotePlayers){
+  if(!rp)continue;let p=project(rp.x,rp.y,rp.z);if(!p||p[3]>55)continue;
+  const unit=Math.max(2,Math.min(26,p[2]*.34)),cx=p[0],feet=p[1];
+  const outfit=rp.color||colorForId(id),skin='#d9a47c',pants='#34445f',dark='#20232b';
+  // Pixel-style player: legs, torso, arms and a separate head.
+  ctx.fillStyle=pants;ctx.fillRect(cx-unit*.48,feet-unit*1.05,unit*.42,unit*1.05);ctx.fillRect(cx+unit*.06,feet-unit*1.05,unit*.42,unit*1.05);
+  ctx.fillStyle=outfit;ctx.fillRect(cx-unit*.52,feet-unit*2.25,unit*1.04,unit*1.18);
+  ctx.fillStyle=outfit;ctx.fillRect(cx-unit*.88,feet-unit*2.18,unit*.34,unit*1.02);ctx.fillRect(cx+unit*.54,feet-unit*2.18,unit*.34,unit*1.02);
+  ctx.fillStyle=skin;ctx.fillRect(cx-unit*.38,feet-unit*3.05,unit*.76,unit*.76);
+  ctx.fillStyle=dark;ctx.fillRect(cx-unit*.22,feet-unit*2.72,unit*.12,unit*.10);ctx.fillRect(cx+unit*.10,feet-unit*2.72,unit*.12,unit*.10);
+  if(rp.held){ctx.fillStyle='#b8b8b8';ctx.fillRect(cx+unit*.78,feet-unit*2.05,unit*.16,unit*.72);ctx.fillStyle='#80552e';ctx.fillRect(cx+unit*.80,feet-unit*1.48,unit*.12,unit*.38);}
+  ctx.font=`bold ${Math.max(10,Math.min(16,unit*.55))}px Arial`;ctx.textAlign='center';ctx.lineWidth=3;ctx.strokeStyle='#000';const label=String(rp.name||'Player');ctx.strokeText(label,cx,feet-unit*3.25);ctx.fillStyle='#fff';ctx.fillText(label,cx,feet-unit*3.25);
+ }
+}
+function renderUI(){
+ let armorText=armor==='none'?'None':armor.replace('Armor',' Armor');
+ let swordText=sword?' · Sword '+(swords[sword]+(enchantedSword?5:0))+(enchantedSword?' ✨':''):'';
+ let toolText=tool==='hand'?'Hand':tools[tool].name+(enchantedTool?' ✨':'');
+ document.getElementById('ui').innerHTML=
+ `❤️ ${player.health}/${maxHealth}<br>Armor: ${armorText} (+${armorBonus[armor]||0} hearts)<br>`+
+ `Tool: ${toolText}${swordText}<br>`+
+ `💎 ${inv.diamond||0} · ⛓ ${inv.iron||0} · 🟣 ${inv.netherite||0} · 🥚 ${inv.egg||0}<br>`+
+ `${inEnd?'🌌 THE END — Floating Islands + Ender Dragon':inNether?'🔥 NETHER — Fortress + Bastions':'🌎 OVERWORLD'} · ${gameMode.toUpperCase()}${activeRoomCode?' · ROOM '+activeRoomCode:''}${netReady?' · MULTIPLAYER':''}${nearPortal()&&!inNether&&!inEnd?'<br><span class="portal">Ruined portal nearby — click it!</span>':nearActivatedEndPortal()&&!inEnd?'<br><span class="portal">Activated End Portal nearby — click to enter The End!</span>':inEnd&&Math.hypot(player.x-32.5,player.z-32.5)<5?'<br><span class="portal">Return portal nearby — click to go home!</span>':''}`;
+ if(document.getElementById('craft').style.display==='block')updateBar();
+}
+const SAVE_KEY='blockcraft-world-save-v2';
+function saveWorld(){
+ try{
+  const data={version:2,world:[...world.entries()],chests:[...chests.entries()],portals,endPortalSites,slimes,blazes,inv,ownedTools,ownedSwords,ownedArmor,tool,sword,armor,activeSlot,selected,enchantedTool,enchantedSword,player,inNether,netherReturn,overworldBackup,inEnd,endReturn,endBackup,enderDragon,enderDragonDefeated,gameMode,playerName};
+  localStorage.setItem(SAVE_KEY,JSON.stringify(data));
+  document.getElementById('saveStatus').textContent='World saved in this browser.';
+  return true;
+ }catch(err){document.getElementById('saveStatus').textContent='Could not save. Browser storage may be full or disabled.';return false;}
+}
+function loadWorld(){
+ try{
+  const raw=localStorage.getItem(SAVE_KEY);if(!raw){document.getElementById('saveStatus').textContent='No saved world found in this browser.';return false;}
+  const d=JSON.parse(raw);if(!d||!Array.isArray(d.world))throw new Error('Invalid save');
+  world.clear();for(const [k,v] of d.world)world.set(k,v);
+  chests.clear();for(const [k,v] of (d.chests||[]))chests.set(k,v);
+  portals.splice(0,portals.length,...(d.portals||[]));endPortalSites.splice(0,endPortalSites.length,...(d.endPortalSites||[]));
+  slimes.splice(0,slimes.length,...(d.slimes||[]));blazes.splice(0,blazes.length,...(d.blazes||[]));
+  Object.assign(inv,d.inv||{});ownedTools.splice(0,ownedTools.length,...(d.ownedTools||[]));ownedSwords.splice(0,ownedSwords.length,...(d.ownedSwords||[]));ownedArmor.splice(0,ownedArmor.length,...(d.ownedArmor||[]));
+  tool=d.tool||'hand';sword=d.sword||0;armor=d.armor||'none';activeSlot=d.activeSlot||'tool';selected=d.selected||0;enchantedTool=!!d.enchantedTool;enchantedSword=!!d.enchantedSword;
+  Object.assign(player,d.player||{});inNether=!!d.inNether;netherReturn=d.netherReturn||{x:32.5,y:15,z:32.5};overworldBackup=d.overworldBackup||null;inEnd=!!d.inEnd;endReturn=d.endReturn||{x:32.5,y:15,z:32.5};endBackup=d.endBackup||null;enderDragon=d.enderDragon||null;if(enderDragon&&!enderDragon.maxHp){enderDragon.maxHp=300;enderDragon.hp=Number(enderDragon.hp)||200;}enderDragonDefeated=!!d.enderDragonDefeated||(!!d.inv&&Number(d.inv.egg)>0);gameMode=d.gameMode==='hardcore'?'hardcore':'survival';selectedMode=gameMode;playerName=d.playerName||'Player';
+  document.getElementById('playerName').value=playerName;setMode(gameMode);recalcHealth(false);dead=false;started=true;
+  document.getElementById('menu').style.display='none';document.getElementById('dead').style.display='none';document.getElementById('saveControls').style.display='block';
+  updateBar();renderUI();document.getElementById('saveStatus').textContent='Saved world loaded.';c.focus();if(c.requestPointerLock)c.requestPointerLock();return true;
+ }catch(err){document.getElementById('saveStatus').textContent='That saved world could not be loaded.';return false;}
+}
+document.getElementById('saveWorldBtn').onclick=saveWorld;
+document.getElementById('loadWorldBtn').onclick=loadWorld;
+document.getElementById('loadSavedWorldBtn').onclick=()=>loadWorld();
+
+let last=performance.now(),netSendTimer=0,autoSaveTimer=0;
+function loop(t){
+ let dt=Math.min(.033,(t-last)/1000);last=t;
+ if(started&&!dead){
+  move(dt);updateMobs(dt);autoSaveTimer+=dt;if(autoSaveTimer>=30){autoSaveTimer=0;saveWorld();}
+  for(const rp of remotePlayers.values()){if(rp.target){const a=Math.min(1,dt*14);rp.x+=(rp.target.x-rp.x)*a;rp.y+=(rp.target.y-rp.y)*a;rp.z+=(rp.target.z-rp.z)*a;rp.yaw=rp.target.yaw??rp.yaw;}}
+  netSendTimer+=dt;
+  if(netReady&&netSendTimer>=.1){
+   netSendTimer=0;
+   sendNet({type:'player',id:myNetId,player:{x:player.x,y:player.y,z:player.z,yaw:player.yaw,name:playerName,color:myAvatarColor,held:heldItemForNetwork()}});
+  }
+  render();renderUI();
+ }
+ requestAnimationFrame(loop)
+}
+requestAnimationFrame(loop);updateBar();renderUI();addEventListener('beforeunload',()=>{if(started&&!dead)saveWorld()});
+</script>
+</body>
+</html>
